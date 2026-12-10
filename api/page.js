@@ -1,0 +1,28 @@
+// Serves the app page for /b and /m links with the board's name in the title and share preview.
+// Read only: one select by slug, no table setup, no demo rebuild, so a link preview never writes.
+// Anything that fails falls back to the plain page, which sets its title in the browser as before.
+import { readFile } from "node:fs/promises";
+import { withMeta, metaFor, pageTarget } from "../lib/page.js";
+
+let shell = null;
+async function plainPage(request) {
+  shell ??= await readFile(new URL("../public/index.html", import.meta.url), "utf8").catch(() => null);
+  return shell ?? (await fetch(new URL("/", request.url))).text();
+}
+
+export async function GET(request) {
+  let html = await plainPage(request);
+  try {
+    const t = pageTarget(request.url, ["b", "m"]);
+    if (t && process.env.DATABASE_URL) {
+      const { db } = await import("../lib/db.js");
+      const [board] = await db()`select title, host from mentor_hours.boards where slug = ${t.slug}`;
+      if (board) html = withMeta(html, metaFor(t.view, t.slug, board));
+    }
+  } catch (e) {
+    console.error(e);
+  }
+  return new Response(html, {
+    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400" },
+  });
+}

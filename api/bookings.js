@@ -2,7 +2,7 @@
 // press Book at the same moment exactly one insert wins and the other gets a clear "just taken".
 // DELETE: cancel with the private token returned at booking time.
 import { randomBytes } from "node:crypto";
-import { db, migrate, allow, hash } from "../lib/db.js";
+import { db, migrate, allow, hash, missingColumn } from "../lib/db.js";
 import { json, readJson, route, fail } from "../lib/http.js";
 import { bookingInput } from "../lib/core.js";
 
@@ -14,10 +14,15 @@ export const POST = route(async (request) => {
   if (!Number.isSafeInteger(slotId)) throw fail(400, "Pick a slot.");
   const who = bookingInput(body);
   const sql = db();
-  const [slot] = await sql`
-    select s.id, s.starts_at, s.minutes, s.mentor, s.topic, bd.title
-    from mentor_hours.slots s join mentor_hours.boards bd on bd.id = s.board_id
-    where s.id = ${slotId} and bd.slug = ${String(body.slug || "")}`;
+  const find = (withPlace) => withPlace
+    ? sql`select s.id, s.starts_at, s.minutes, s.mentor, s.topic, s.place, bd.title, bd.host
+          from mentor_hours.slots s join mentor_hours.boards bd on bd.id = s.board_id
+          where s.id = ${slotId} and bd.slug = ${String(body.slug || "")}`
+    : sql`select s.id, s.starts_at, s.minutes, s.mentor, s.topic, bd.title, bd.host
+          from mentor_hours.slots s join mentor_hours.boards bd on bd.id = s.board_id
+          where s.id = ${slotId} and bd.slug = ${String(body.slug || "")}`;
+  let slot;
+  try { [slot] = await find(true); } catch (e) { if (!missingColumn(e)) throw e; [slot] = await find(false); }
   if (!slot) throw fail(404, "That slot is gone. Pick another.");
   if (new Date(slot.starts_at) <= new Date()) throw fail(409, "That slot has already started. Pick another.");
   const token = randomBytes(18).toString("base64url");
@@ -29,7 +34,7 @@ export const POST = route(async (request) => {
   return json({
     ok: true,
     token,
-    slot: { id: slotId, mentor: slot.mentor, topic: slot.topic, startsAt: new Date(slot.starts_at).toISOString(), minutes: slot.minutes, board: slot.title },
+    slot: { id: slotId, mentor: slot.mentor, topic: slot.topic, place: slot.place || "", startsAt: new Date(slot.starts_at).toISOString(), minutes: slot.minutes, board: slot.title, host: slot.host },
   }, 201);
 });
 

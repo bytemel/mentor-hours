@@ -1,14 +1,22 @@
 // Mentor Hours front end. Three views from one page: home (/), public board (/b/slug), manage (/m/slug#key).
+import { icsText, googleUrl } from "./cal.js";
 const $ = (id) => document.getElementById(id);
 const path = location.pathname.split("/").filter(Boolean);
 const view = path[0] === "b" ? "board" : path[0] === "m" ? "manage" : "home";
 const slug = (path[1] || "").toLowerCase();
 const key = view === "manage" ? new URLSearchParams(location.hash.slice(1)).get("key") || "" : "";
 const MINE = "mentor-hours:bookings"; // slotId -> cancel token, kept in this browser only
+const PLACES = "mentor-hours:places"; // slotId -> place (a meeting link is not on the public board), this browser only
 
 const dayFmt = new Intl.DateTimeFormat("en-KE", { weekday: "long", day: "numeric", month: "long", timeZone: "Africa/Nairobi" });
 const timeFmt = new Intl.DateTimeFormat("en-KE", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Africa/Nairobi" });
 const dayKey = (iso) => new Date(new Date(iso).getTime() + 3 * 3600e3).toISOString().slice(0, 10);
+
+const wa = (text) => `https://wa.me/?text=${encodeURIComponent(text)}`;
+const boardUrl = () => `${location.origin}/b/${slug}`;
+const smooth = () => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
+// Until the board loads, the landing copy must not sit above someone's board.
+if (view !== "home") $("lead").textContent = "";
 
 let slots = [];
 let manager = false;
@@ -35,6 +43,23 @@ function readMine() {
 }
 function saveMine(mine) {
   try { localStorage.setItem(MINE, JSON.stringify(mine)); } catch { /* private mode: the copied link still works */ }
+}
+function readPlaces() {
+  try { return JSON.parse(localStorage.getItem(PLACES) || "{}"); } catch { return {}; }
+}
+function savePlace(id, place) {
+  const all = readPlaces();
+  if (place) all[id] = place; else delete all[id];
+  try { localStorage.setItem(PLACES, JSON.stringify(all)); } catch { /* private mode: the calendar entry still has it */ }
+}
+const isUrl = (p) => /^https?:\/\//i.test(String(p || ""));
+// Where the slot is: a room for everyone; a meeting link for the manager and, in this browser, the person who booked.
+function placeLine(s, mine) {
+  const own = mine[s.id] ? readPlaces()[s.id] : "";
+  const place = s.place || own;
+  if (place) return el("p", { className: "place" }, isUrl(place) ? el("a", { href: place, target: "_blank", rel: "noopener", textContent: place }) : place);
+  if (!s.online) return null;
+  return el("p", { className: "place", textContent: mine[s.id] ? "Online: the link is in your booking confirmation and calendar entry" : "Online: the link comes when you book" });
 }
 
 function el(tag, props = {}, ...kids) {
@@ -65,12 +90,15 @@ function render() {
     for (const s of list) {
       const start = new Date(s.startsAt);
       const end = new Date(start.getTime() + s.minutes * 60e3);
+      // Only the states worth reading get a label: every untaken slot is open, so it needs none.
+      const label = mine[s.id] ? "Yours" : s.taken ? "Taken" : "";
       const li = el("li", { className: `slot${s.taken ? " taken" : ""}` },
         el("div", { className: "slot-top" },
           el("span", { className: "time", textContent: `${timeFmt.format(start)} to ${timeFmt.format(end)}` }),
-          el("span", { className: "hint" }, el("span", { className: "dot", ariaHidden: "true" }), s.taken ? "Taken" : "Open")),
+          label ? el("span", { className: "hint" }, el("span", { className: "dot", ariaHidden: "true" }), label) : null),
         el("span", { className: "mentor", textContent: s.mentor }),
-        s.topic ? el("p", { className: "topic", textContent: s.topic }) : null);
+        s.topic ? el("p", { className: "topic", textContent: s.topic }) : null,
+        placeLine(s, mine));
       const actions = el("div", { className: "actions" });
       if (manager) {
         if (s.booking) li.append(el("p", { className: "who" }, el("strong", { textContent: s.booking.name }), ` · ${s.booking.contact}`, s.booking.note ? el("span", { className: "sub", textContent: s.booking.note }) : null));
@@ -95,7 +123,12 @@ async function load() {
     $("title").textContent = data.board.title;
     $("lead").textContent = manager ? `Manage view. Run by ${data.board.host}.` : `Run by ${data.board.host}. Pick an open slot and book it. Times are East Africa Time.`;
     document.title = `${data.board.title} | Mentor Hours`;
-    if (data.board.demo && !manager) status("This is the demo board. Bookings here clear after a day.", "");
+    if (data.board.demo && !manager) status("This is the demo board. Bookings here clear after a day.", "notice-info");
+    $("board-wa").href = wa(`Book office hours with our mentors (${data.board.title}): ${boardUrl()}`);
+    if (manager) {
+      $("public-wa").href = wa(`Book office hours with our mentors (${data.board.title}). Pick an open slot: ${boardUrl()}`);
+      $("place-sql").hidden = data.board.places !== false;
+    }
     $("mentor-list").replaceChildren(...[...new Set(slots.map((s) => s.mentor))].map((m) => el("option", { value: m })));
     render();
   } catch (e) {
@@ -112,19 +145,6 @@ function openBook(s) {
   $("b-name").focus();
 }
 
-function icsFor(slot) {
-  const fmt = (d) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
-  const start = new Date(slot.startsAt);
-  const end = new Date(start.getTime() + slot.minutes * 60e3);
-  const esc = (t) => String(t).replace(/[\\,;]/g, (c) => `\\${c}`).replace(/\n/g, "\\n");
-  const title = `Office hours with ${slot.mentor}`;
-  const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Mentor Hours//EN", "BEGIN:VEVENT",
-    `UID:mentor-hours-${slot.id}@${location.host}`, `DTSTAMP:${fmt(new Date())}`, `DTSTART:${fmt(start)}`, `DTEND:${fmt(end)}`,
-    `SUMMARY:${esc(title)}`, `DESCRIPTION:${esc(`${slot.board}${slot.topic ? `: ${slot.topic}` : ""}`)}`, "END:VEVENT", "END:VCALENDAR"].join("\r\n");
-  const gcal = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(title)}&dates=${fmt(start)}/${fmt(end)}&details=${encodeURIComponent(slot.board)}`;
-  return { href: URL.createObjectURL(new Blob([ics], { type: "text/calendar" })), gcal };
-}
-
 $("book").addEventListener("submit", async (e) => {
   e.preventDefault();
   const form = new FormData(e.target);
@@ -135,14 +155,20 @@ $("book").addEventListener("submit", async (e) => {
     const mine = readMine();
     mine[data.slot.id] = data.token;
     saveMine(mine);
+    savePlace(data.slot.id, data.slot.place);
     $("book-dialog").close();
     e.target.reset();
     const start = new Date(data.slot.startsAt);
-    $("done-what").textContent = `${data.slot.mentor}, ${dayFmt.format(start)} at ${timeFmt.format(start)} East Africa Time.`;
-    const cal = icsFor(data.slot);
-    $("ics").href = cal.href;
-    $("gcal").href = cal.gcal;
-    $("cancel-link").value = `${location.origin}/b/${slug}#cancel=${data.slot.id}.${data.token}`;
+    const when = `${dayFmt.format(start)} at ${timeFmt.format(start)} East Africa Time`;
+    const place = data.slot.place;
+    const cancelUrl = `${location.origin}/b/${slug}#cancel=${data.slot.id}.${data.token}`;
+    $("done-what").textContent = `${data.slot.mentor}, ${when}.`;
+    $("done-where").hidden = !place;
+    $("done-where").replaceChildren(...(place ? [el("strong", { textContent: "Where: " }), isUrl(place) ? el("a", { href: place, target: "_blank", rel: "noopener", textContent: place }) : place] : []));
+    $("ics").href = URL.createObjectURL(new Blob([icsText(data.slot, { cancelUrl, host: location.host })], { type: "text/calendar" }));
+    $("gcal").href = googleUrl(data.slot, { cancelUrl });
+    $("done-wa").href = wa(`Booked: office hours with ${data.slot.mentor}, ${when} (${data.slot.board}).${place ? ` Where: ${place}` : ""}`);
+    $("cancel-link").value = cancelUrl;
     $("done-dialog").showModal();
     await load();
   } catch (err) {
@@ -161,8 +187,10 @@ async function cancel(slotId, token) {
     const mine = readMine();
     delete mine[slotId];
     saveMine(mine);
-    status("Booking cancelled.");
+    savePlace(slotId, "");
     await load();
+    status("Booking cancelled. The slot is open for someone else.", "notice-ok");
+    $("status").scrollIntoView({ block: "center", behavior: smooth() });
   } catch (e) {
     status(e.message, "notice-alert");
   }
@@ -216,9 +244,10 @@ if (view === "home") {
       e.preventDefault();
       const form = Object.fromEntries(new FormData(e.target));
       try {
-        await api("/api/slots", { method: "POST", manage: true, body: { slug, ...form, minutes: Number(form.minutes) } });
-        status(`Slot added for ${form.mentor}.`);
+        const out = await api("/api/slots", { method: "POST", manage: true, body: { slug, ...form, minutes: Number(form.minutes) } });
         await load();
+        if (out.placeSaved === false) status(`Slot added for ${form.mentor}, without the place: the database needs one update first (see schema.sql).`, "notice-info");
+        else status(`Slot added for ${form.mentor}.`, "notice-ok");
       } catch (err) {
         status(err.message, "notice-alert");
       }

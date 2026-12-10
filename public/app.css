@@ -1,7 +1,24 @@
-.crumb { margin: 0 0 0.5rem; font-weight: 600; }
-.crumb a { text-decoration: none; display: inline-flex; align-items: center; min-height: 44px; }
-.crumb { margin-top: -0.6rem; }
-.foot a { display: inline-block; padding: 0.6rem 0; }
+/* Mentor Hours: its own hue and logo glyph, then the rules only this tool needs. Shared base in style.css. */
+:root { --h: 130; --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='8.5' fill='none' stroke='%23fff' stroke-width='2.6'/%3E%3Cpath d='M16 11v5l3.5 2.5' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E"); }
+
+/* Header bar with the clickable logo (shared by the tools) */
+.bar { position: sticky; top: 0; z-index: 20; background: color-mix(in oklab, var(--bg) 92%, transparent); border-bottom: 1px solid var(--line); }
+@supports (backdrop-filter: blur(8px)) { .bar { backdrop-filter: saturate(1.4) blur(10px); } }
+.bar-in { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 3.75rem; }
+.logo { display: inline-flex; align-items: center; gap: 0.6rem; min-height: 44px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); text-decoration: none; font-size: 1.02rem; }
+.logo::before { content: ""; width: 1.55rem; height: 1.55rem; border-radius: 7px; flex: none; background: var(--accent) var(--glyph) center / 100% no-repeat; }
+.nav { display: flex; gap: 0.25rem; }
+.nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 0.8rem; border-radius: var(--radius-sm); color: var(--muted); text-decoration: none; font-weight: 500; font-size: 0.95rem; }
+.nav a:hover { color: var(--ink); background: var(--surface-2); }
+html { scroll-padding-top: 4.75rem; }
+.chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.chip { min-height: 44px; padding: 0.4rem 0.9rem; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); font: inherit; font-weight: 500; font-size: 0.95rem; cursor: pointer; }
+.chip:hover { border-color: var(--muted); }
+.chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.chip:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.intro { padding: 2rem 0 1.25rem; }
+@media print { .bar { display: none; } }
+
 .field-stack { display: grid; gap: 0.9rem; align-content: start; }
 .field-stack h2 { margin: 0; }
 .share { display: grid; gap: 1rem; }
@@ -11,11 +28,15 @@
 .day { margin-bottom: 1.25rem; }
 .day h3 { font-size: 1rem; margin: 0 0 0.5rem; color: var(--muted); font-weight: 600; }
 .slots { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.6rem; grid-template-columns: minmax(0, 1fr); }
-.slot { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.85rem 1rem; display: grid; gap: 0.5rem; min-width: 0; }
+.slot { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.85rem 1rem; display: grid; gap: 0.5rem; min-width: 0; align-content: start; }
 .slot-top { display: flex; justify-content: space-between; gap: 0.75rem; align-items: baseline; flex-wrap: wrap; }
 .time { font-weight: 700; font-variant-numeric: tabular-nums; }
 .mentor { font-weight: 600; }
 .topic { color: var(--muted); font-size: 0.92rem; margin: 0; }
+.place { font-size: 0.92rem; margin: 0; overflow-wrap: anywhere; display: flex; gap: 0.45rem; align-items: baseline; }
+.place::before { content: ""; flex: none; width: 0.5rem; height: 0.5rem; border-radius: 50%; border: 2px solid var(--accent); transform: translateY(0.05rem); }
+.field-wide { grid-column: 1 / -1; }
+#done-where { margin: 0; overflow-wrap: anywhere; }
 .slot.taken { background: var(--bg); }
 .who { font-size: 0.92rem; margin: 0; overflow-wrap: anywhere; }
 .slot .actions .btn { min-height: 44px; padding: 0.4rem 0.8rem; }
@@ -30,5 +51,7 @@ dialog h2 { margin: 0; }
 @media (min-width: 720px) {
   .share { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .grid-4 { grid-template-columns: 1.3fr 1.3fr 1fr 0.8fr 0.8fr; }
-  .slots { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+  .slots { grid-template-columns: repeat(auto-fill, minmax(15.5rem, 1fr)); }
 }
+.head-row .actions { align-items: center; }
+dialog p { margin: 0; }

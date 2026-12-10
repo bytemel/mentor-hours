@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { nairobiTime, slotInput, bookingInput, overlaps, demoSlots, text, InputError, newSlug } from "../lib/core.js";
+import { nairobiTime, slotInput, bookingInput, overlaps, demoSlots, text, InputError, newSlug, isLink, publicSlot } from "../lib/core.js";
 
 test("Nairobi time is UTC+3", () => {
   assert.equal(nairobiTime("2026-11-03", "14:30").toISOString(), "2026-11-03T11:30:00.000Z");
@@ -54,4 +54,22 @@ test("text trims, collapses spaces and caps length", () => {
 
 test("slugs are short and url safe", () => {
   for (let i = 0; i < 50; i++) assert.match(newSlug(), /^[a-z0-9]{8}$/);
+});
+
+test("a slot can have a room or a meeting link, and the link stays off the public board", () => {
+  const now = new Date("2026-11-01T00:00:00Z");
+  const base = { date: "2026-11-03", time: "10:00", minutes: 30, mentor: "A" };
+  assert.equal(slotInput({ ...base, place: "  Hub,  room 2 " }, now).place, "Hub, room 2");
+  assert.equal(slotInput({ ...base, place: "https://meet.google.com/abc-defg-hij" }, now).place, "https://meet.google.com/abc-defg-hij");
+  assert.equal(slotInput(base, now).place, "", "place is optional");
+  assert.throws(() => slotInput({ ...base, place: "javascript:alert(1)" }, now), /https/);
+  assert.throws(() => slotInput({ ...base, place: "x".repeat(201) }, now), /place/);
+  assert.equal(isLink("https://zoom.us/j/123"), true);
+  assert.equal(isLink("Hub, room 2"), false);
+  const row = { id: "7", mentor: "A", topic: "", starts_at: "2026-11-03T07:00:00Z", minutes: 30, booked: true, name: "N", contact: "0712345678", note: "", booked_at: "2026-11-02T07:00:00Z" };
+  assert.equal(publicSlot({ ...row, place: "Hub, room 2" }).place, "Hub, room 2");
+  const online = publicSlot({ ...row, place: "https://zoom.us/j/123" });
+  assert.deepEqual([online.place, online.online, online.booking], ["", true, undefined], "public: no link, no booker");
+  assert.equal(publicSlot({ ...row, place: "https://zoom.us/j/123" }, { withBooking: true }).place, "https://zoom.us/j/123");
+  assert.equal(publicSlot(row).place, "", "rows from before the place column still work");
 });

@@ -18,9 +18,13 @@ create table if not exists mentor_hours.slots (
   topic text not null default '',
   starts_at timestamptz not null,
   minutes int not null check (minutes between 10 and 180),
+  place text not null default '',  -- a room or a meeting link; the link shows only to the manager and whoever books
   created_at timestamptz not null default now(),
   unique (board_id, mentor, starts_at)
 );
+
+-- Added December 2026 for databases made before slots had a place. Safe to run more than once.
+alter table mentor_hours.slots add column if not exists place text not null default '';
 
 -- One booking per slot, enforced by the primary key. This is the whole double-booking guard.
 create table if not exists mentor_hours.bookings (

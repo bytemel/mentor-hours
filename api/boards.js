@@ -1,8 +1,8 @@
 // POST: create a board and get its private manage key. GET ?slug=: the board and its upcoming slots.
 // Send the manage key in the x-manage-key header to also see who booked.
-import { db, migrate, allow, hash } from "../lib/db.js";
+import { db, migrate, allow, hash, missingColumn } from "../lib/db.js";
 import { json, readJson, route, fail } from "../lib/http.js";
-import { newSlug, newKey, text, demoSlots, publicSlot } from "../lib/core.js";
+import { newSlug, newKey, text, demoSlots, publicSlot, DEMO_PLACES } from "../lib/core.js";
 
 export const POST = route(async (request) => {
   await migrate();
@@ -30,15 +30,28 @@ export const GET = route(async (request) => {
   const key = request.headers.get("x-manage-key") || "";
   const manager = !!key && hash(key) === board.key_hash;
   if (key && !manager) throw fail(403, "That manage link is not valid for this board.");
-  const rows = await sql`
-    select s.id, s.mentor, s.topic, s.starts_at, s.minutes,
-           b.slot_id is not null as booked, b.name, b.contact, b.note, b.created_at as booked_at
-    from mentor_hours.slots s left join mentor_hours.bookings b on b.slot_id = s.id
-    where s.board_id = ${board.id} and s.starts_at > now() - interval '1 hour'
-    order by s.starts_at, s.mentor limit 300`;
+  let rows;
+  let places = true;
+  try {
+    rows = await sql`
+      select s.id, s.mentor, s.topic, s.place, s.starts_at, s.minutes,
+             b.slot_id is not null as booked, b.name, b.contact, b.note, b.created_at as booked_at
+      from mentor_hours.slots s left join mentor_hours.bookings b on b.slot_id = s.id
+      where s.board_id = ${board.id} and s.starts_at > now() - interval '1 hour'
+      order by s.starts_at, s.mentor limit 300`;
+  } catch (e) {
+    if (!missingColumn(e)) throw e; // before the place column exists: same list, no places
+    places = false;
+    rows = await sql`
+      select s.id, s.mentor, s.topic, s.starts_at, s.minutes,
+             b.slot_id is not null as booked, b.name, b.contact, b.note, b.created_at as booked_at
+      from mentor_hours.slots s left join mentor_hours.bookings b on b.slot_id = s.id
+      where s.board_id = ${board.id} and s.starts_at > now() - interval '1 hour'
+      order by s.starts_at, s.mentor limit 300`;
+  }
   return json({
     ok: true,
-    board: { slug: board.slug, title: board.title, host: board.host, demo: board.is_demo },
+    board: { slug: board.slug, title: board.title, host: board.host, demo: board.is_demo, places },
     manager,
     slots: rows.map((r) => publicSlot(r, { withBooking: manager })),
   });
@@ -61,4 +74,13 @@ async function ensureDemo(sql) {
         as x(mentor text, topic text, starts_at timestamptz)
       on conflict (board_id, mentor, starts_at) do nothing`,
   ]);
+  // Demo rooms, so the board shows where each mentor sits. Skipped until the place column exists.
+  try {
+    await sql`
+      update mentor_hours.slots s set place = x.place
+      from jsonb_to_recordset(${JSON.stringify(DEMO_PLACES)}::jsonb) as x(mentor text, place text)
+      where s.board_id = ${board.id} and s.mentor = x.mentor and s.place = ''`;
+  } catch (e) {
+    if (!missingColumn(e)) throw e;
+  }
 }
